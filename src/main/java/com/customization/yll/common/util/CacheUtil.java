@@ -16,6 +16,8 @@ import java.io.IOException;
  **/
 public class CacheUtil {
     private static final Logger log = LoggerFactory.getLogger(CacheUtil.class);
+    /** Redis 类是否可用，仅在类加载时检测。 */
+    private static final boolean REDIS_CLASS_PRESENT = detectRedisClass();
 
     private CacheUtil() {
 
@@ -125,7 +127,16 @@ public class CacheUtil {
      * @return 是否使用redis
      */
     public static boolean isRedis() {
-        return Util_Redis.getInstance() != null;
+        if (!REDIS_CLASS_PRESENT) {
+            return false;
+        }
+        try {
+            return Util_Redis.getInstance() != null;
+        } catch (Throwable t) {
+            // 类在但取不到实例（例如该类的静态初始化失败），同样退回本地缓存
+            log.debug("获取 Redis 实例失败（" + t.getClass().getName() + "），改用本地缓存");
+            return false;
+        }
     }
 
     /**
@@ -139,6 +150,27 @@ public class CacheUtil {
             return -1;
         }
         return Integer.parseInt(value.toString());
+    }
+
+    /**
+     * 探测 {@code com.cloudstore.api.util.Util_Redis} 是否存在于 classpath。
+     *
+     * <p>用 {@code Class.forName(name, false, loader)} —— 第二个参数为 false 表示只加载不初始化，
+     * 不会触发该类的静态初始化。任何 Throwable（含 {@link NoClassDefFoundError}、
+     * {@link LinkageError}）都视为"不存在"。类加载器取本类自己的加载器，与
+     * {@link #isRedis()} 里解析 {@code Util_Redis} 用的加载器一致。</p>
+     *
+     * @return 类存在返回 true，否则返回 false
+     */
+    private static boolean detectRedisClass() {
+        try {
+            Class.forName("com.cloudstore.api.util.Util_Redis", false, CacheUtil.class.getClassLoader());
+            return true;
+        } catch (Throwable t) {
+            log.warn("未检测到 com.cloudstore.api.util.Util_Redis（" + t.getClass().getName()
+                    + "），缓存将使用本地实现");
+            return false;
+        }
     }
 
     private static void putLocalCache(String key, Object value, @Nullable Integer seconds) {

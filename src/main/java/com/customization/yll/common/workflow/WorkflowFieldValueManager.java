@@ -3,6 +3,7 @@ package com.customization.yll.common.workflow;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.enu.LanguageType;
+import com.customization.yll.common.exception.FieldNotFoundException;
 import com.customization.yll.common.exception.SqlExecuteException;
 import com.customization.yll.common.util.*;
 import com.customization.yll.common.workflow.constants.GetWorkflowFieldDataWay;
@@ -81,7 +82,8 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
     public String getFieldValueByFieldId(int requestId, int fieldId, GetWorkflowFieldDataWay getWorkflowFieldDataWay) {
         RecordSet recordSet = new RecordSet();
         setRequestIdAndInit(requestId, recordSet);
-        String fieldName = FormUtil.getFieldName(fieldId, workflowId, recordSet);
+        String fieldName = requireFieldName(FormUtil.getFieldName(fieldId, workflowId, recordSet),
+                requestId, workflowId, fieldId, recordSet);
         String value = getFieldValueByFieldName(fieldName, this.workflowTableName, recordSet);
         if (StringUtils.isEmpty(value) || getWorkflowFieldDataWay == null) {
             return value;
@@ -134,7 +136,10 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         setRequestIdAndInit(requestId, recordSet);
         String sql = SqlUtil.buildQuerySql(fieldNames, workflowTableName);
         sql += " where requestid=?";
-        recordSet.executeQuery(sql, requestId);
+        if (!recordSet.executeQuery(sql, requestId)) {
+            throw new SqlExecuteException("查询流程字段值失败，requestId:" + requestId
+                    + "，fieldNames:" + fieldNames, sql);
+        }
         if (!recordSet.next()) {
             log.warn("无此请求id流程数据，请求id：" + this.requestId);
             return Collections.emptyMap();
@@ -223,12 +228,34 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         }
     }
 
-    private String getFieldValueByFieldName(String fieldName, String workflowTableName, RecordSet recordSet) {
+    /**
+     * 校验当前流程的字段名；字段不匹配时按配置 ID 查询原字段数据库名，仅用于错误提示。
+     * <p>原字段即使仍存在，也不能据此读取当前流程的同名字段，避免跨表单误取值。</p>
+     */
+    static String requireFieldName(String fieldName, int requestId, int workflowId, int fieldId,
+                                   RecordSet recordSet) {
+        if (StrUtil.isNotBlank(fieldName)) {
+            return fieldName;
+        }
+        String sql = "SELECT fieldname FROM workflow_billfield WHERE id=?";
+        if (!recordSet.executeQuery(sql, fieldId)) {
+            throw new SqlExecuteException("查询配置字段数据库名失败，requestId:" + requestId
+                    + "，workflowId:" + workflowId + "，fieldId:" + fieldId, sql);
+        }
+        String configuredFieldName = recordSet.next() ? recordSet.getString("fieldname") : "";
+        String fieldDescription = StrUtil.isBlank(configuredFieldName)
+                ? "字段数据库名无法解析（fieldId:" + fieldId + "，字段定义不存在或数据库名为空）"
+                : "fieldName:" + configuredFieldName;
+        throw new FieldNotFoundException("流程字段不存在，requestId:" + requestId
+                + "，workflowId:" + workflowId + "，" + fieldDescription, configuredFieldName);
+    }
+
+    String getFieldValueByFieldName(String fieldName, String workflowTableName, RecordSet recordSet) {
         String sql = "select " + fieldName + " from " + workflowTableName +
                 " where requestid=?";
         if (!recordSet.executeQuery(sql, requestId)) {
-            log.error("sql 查询错误，sql:" + sql);
-            return "";
+            throw new SqlExecuteException("查询流程字段值失败，requestId:" + requestId
+                    + "，fieldName:" + fieldName, sql);
         }
         if (!recordSet.next()) {
             log.warn("无此请求id流程数据，请求id：" + this.requestId);

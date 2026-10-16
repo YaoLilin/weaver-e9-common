@@ -171,9 +171,15 @@ public class FieldUtil {
         if (fieldId < 1) {
             return "";
         }
-        recordSet.executeQuery("SELECT a.fieldname FROM workflow_billfield a INNER JOIN workflow_base b " +
-                "ON a.billid=b.formid WHERE b.id=? AND b.isbill='1' AND a.id=?", workflowId, fieldId);
-        recordSet.next();
+        String sql = "SELECT a.fieldname FROM workflow_billfield a INNER JOIN workflow_base b " +
+                "ON a.billid=b.formid WHERE b.id=? AND b.isbill='1' AND a.id=?";
+        if (!recordSet.executeQuery(sql, workflowId, fieldId)) {
+            throw new SqlExecuteException("查询流程字段名失败，workflowId:" + workflowId
+                    + "，fieldId:" + fieldId, sql);
+        }
+        if (!recordSet.next()) {
+            return "";
+        }
         return recordSet.getString("fieldname");
     }
 
