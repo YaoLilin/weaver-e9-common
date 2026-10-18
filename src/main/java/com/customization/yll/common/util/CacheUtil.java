@@ -16,7 +16,7 @@ import java.io.IOException;
  **/
 public class CacheUtil {
     private static final Logger log = LoggerFactory.getLogger(CacheUtil.class);
-    /** Redis 类是否可用，仅在类加载时检测。 */
+    /** {@code com.cloudstore.api.util.Util_Redis} 是否存在于 classpath，类加载时探测一次。 */
     private static final boolean REDIS_CLASS_PRESENT = detectRedisClass();
 
     private CacheUtil() {
@@ -124,6 +124,12 @@ public class CacheUtil {
     /**
      * 判断是否使用redis
      *
+     * <p>部分客户环境未部署 {@code com.cloudstore.api.util.Util_Redis}（该类随 classbean.jar
+     * 分发，客户版本可能过低）。此时对该类的任何字节码级引用都会在解析时抛
+     * {@link NoClassDefFoundError} —— 它属于 Error 而不是 Exception，普通的
+     * {@code catch (Exception)} 捕获不到，会直接把调用方打挂。因此这里先探测类是否存在，
+     * 不存在就直接返回 false、不再触碰该类。</p>
+     *
      * @return 是否使用redis
      */
     public static boolean isRedis() {
@@ -140,16 +146,43 @@ public class CacheUtil {
     }
 
     /**
-     * 获取本地缓存的过期时间，如果没有则返回-1
+     * 获取本地缓存的剩余有效时间
+     *
+     * <p>返回值语义：</p>
+     * <ul>
+     *     <li><b>&gt; 0</b>：剩余秒数（向下取整）</li>
+     *     <li><b>0</b>：已过期，或剩余不足 1 秒</li>
+     *     <li><b>-1</b>：未找到过期时间（缓存不存在，或存入时未指定过期时间）</li>
+     * </ul>
+     *
+     * <p>注意：本地缓存把<b>到期时刻</b>以"毫秒时间戳"存入 {@code key + "_cache_time"}
+     * （见 {@link #putLocalCache(String, Object, Integer)}），该数值远大于
+     * {@link Integer#MAX_VALUE}，解析时<b>必须用 {@code long}</b> ——
+     * 早期实现用 {@code Integer.parseInt} 会必然抛 {@link NumberFormatException}。</p>
+     *
+     * <p>仅当 {@link #isRedis()} 为 false（走本地缓存）时该值才有意义；
+     * Redis 分支不写入该过期时间，会返回 -1。</p>
+     *
      * @param key 缓存key
-     * @return 缓存过期时间，单位秒，如果缓存不存在则返回-1
+     * @return 剩余秒数，语义见上
      */
     public static int getLocalCacheExpire(String key) {
         Object value = Util_DataCache.getObjVal(getCacheTimeKey(key));
         if (value == null) {
             return -1;
         }
-        return Integer.parseInt(value.toString());
+        long expireTime;
+        try {
+            expireTime = Long.parseLong(value.toString());
+        } catch (NumberFormatException e) {
+            log.warn("本地缓存的过期时间格式非法，key=" + key + "，值=" + value);
+            return -1;
+        }
+        long remainMillis = expireTime - System.currentTimeMillis();
+        if (remainMillis <= 0) {
+            return 0;
+        }
+        return (int) (remainMillis / 1000L);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.customization.yll.common.workflow;
 
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.util.DocUtil;
 import com.customization.yll.common.util.WorkflowUtil;
@@ -173,7 +174,7 @@ public class WorkflowFormPdfCreator {
         int keepsign = 0;
         rs.executeQuery("select keepsign from workflow_base where id = ?", workflowid);
         if (rs.next()) {
-            keepsign = rs.getInt("keepsign");
+            keepsign = Convert.toInt(rs.getString("keepsign"), 0);
         }
         return keepsign;
     }

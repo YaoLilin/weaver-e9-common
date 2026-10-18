@@ -12,8 +12,6 @@ import weaver.conn.RecordSet;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileSystems;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -46,13 +44,8 @@ public class DocFileManager {
             String fileName = fileInfo.getFileName();
             // 去除斜杠，防止保存文件出错
             fileName = fileName.replace("/", "");
-            String imageFilePath = saveDirPath + getSeparator() + fileName;
-            if (Files.exists(Paths.get(imageFilePath))) {
-                imageFilePath = saveDirPath + getSeparator() + fileInfo.getImageFileId() +
-                        "-" + fileInfo.getVersionId() + "-" + fileInfo.getFileName();
-                log.info("文件已存在，文件名:{},新的文件路径为:{}", fileInfo.getFileName(), imageFilePath);
-            }
-            DocUtil.getImageFile(fileInfo.getImageFileId(), imageFilePath);
+            String saveFile = saveDirPath + getSeparator() + fileName;
+            String imageFilePath = DocUtil.saveImageFile(fileInfo.getImageFileId(), saveFile);
             String suffix = FileUtil.getSuffix(fileInfo.getFileName());
             if (unzip && "zip".equalsIgnoreCase(suffix)) {
                 fileInfoList.addAll(getZipFiles(imageFilePath, docId, fileInfo.getImageFileId()));

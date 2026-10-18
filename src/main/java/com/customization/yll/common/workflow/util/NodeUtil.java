@@ -1,5 +1,6 @@
 package com.customization.yll.common.workflow.util;
 
+import cn.hutool.core.convert.Convert;
 import lombok.experimental.UtilityClass;
 import weaver.conn.RecordSet;
 
@@ -42,7 +43,7 @@ public class NodeUtil {
         if (!recordSet.next()) {
             return Optional.empty();
         }
-        return Optional.of(recordSet.getInt("id"));
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("id")));
     }
 
     /**
@@ -59,7 +60,10 @@ public class NodeUtil {
                 "where w.formid=? and n.nodename=?", formId, nodeName);
         List<Integer> result = new ArrayList<>();
         while (recordSet.next()) {
-            result.add(recordSet.getInt("id"));
+            Integer nodeId = Convert.toInt(recordSet.getString("id"));
+            if (nodeId != null) {
+                result.add(nodeId);
+            }
         }
         return result;
     }

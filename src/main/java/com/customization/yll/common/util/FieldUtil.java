@@ -1,5 +1,6 @@
 package com.customization.yll.common.util;
 
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.exception.SqlExecuteException;
 import com.customization.yll.common.IntegrationLog;
@@ -77,7 +78,7 @@ public class FieldUtil {
                     "detailtable=''", fieldName, formId);
         }
         recordSet.next();
-        return recordSet.getInt("id");
+        return Convert.toInt(recordSet.getString("id"), 0);
     }
 
     /**

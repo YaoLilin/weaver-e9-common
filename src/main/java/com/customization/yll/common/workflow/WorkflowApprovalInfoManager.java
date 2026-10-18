@@ -1,6 +1,7 @@
 package com.customization.yll.common.workflow;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.convert.Convert;
 import com.customization.yll.common.IntegrationLog;
 import com.customization.yll.common.workflow.constants.WorkflowLogType;
 import com.customization.yll.common.workflow.entity.WorkflowApprovalInfoEntity;
@@ -74,7 +75,7 @@ public class WorkflowApprovalInfoManager {
                                                                     String sqlCondition) {
         List<WorkflowApprovalInfoEntity> infoList = new ArrayList<>();
         String logTypeCondition = getLogTypeCondition(logTypes);
-        String sql = "select logid,operator,nodeid,operatedate,operatetime,remark,destnodeid" +
+        String sql = "select logid,operator,nodeid,operatedate,operatetime,remark,destnodeid,logtype" +
                 " from workflow_requestlog " +
                 "WHERE requestid=? " + logTypeCondition + sqlCondition + " order by logid asc";
         if (!recordSet.executeQuery(sql, requestId)) {
@@ -83,18 +84,19 @@ public class WorkflowApprovalInfoManager {
         }
         while (recordSet.next()) {
             WorkflowApprovalInfoEntity info = new WorkflowApprovalInfoEntity();
-            int operator = recordSet.getInt("operator");
+            Integer operator = Convert.toInt(recordSet.getString("operator"));
             // 忽略系统管理员操作
-            if (ignoreAdmin && operator == 1) {
+            if (ignoreAdmin && operator != null && operator == 1) {
                 continue;
             }
-            info.setLogId(recordSet.getInt("logid"));
+            info.setLogId(Convert.toInt(recordSet.getString("logid")));
             info.setOperator(operator);
-            info.setNodeId(recordSet.getInt("nodeid"));
+            info.setNodeId(Convert.toInt(recordSet.getString("nodeid")));
             info.setOperateDate(recordSet.getString("operatedate"));
             info.setOperateTime(recordSet.getString("operatetime"));
             info.setRemark(recordSet.getString("remark"));
-            info.setDestNodeId(recordSet.getInt("destnodeid"));
+            info.setDestNodeId(Convert.toInt(recordSet.getString("destnodeid")));
+            info.setLogType(getWorkflowLogType(recordSet.getString("logtype")));
             infoList.add(info);
         }
         return infoList;
@@ -113,5 +115,14 @@ public class WorkflowApprovalInfoManager {
             logTypeCondition.append(")");
         }
         return logTypeCondition.toString();
+    }
+
+    private static WorkflowLogType getWorkflowLogType(String value) {
+        for (WorkflowLogType logType : WorkflowLogType.values()) {
+            if (logType.getValue().equals(value)) {
+                return logType;
+            }
+        }
+        return null;
     }
 }

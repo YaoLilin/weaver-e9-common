@@ -1,5 +1,6 @@
 package com.customization.yll.common;
 
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.constants.FieldType;
 import com.customization.yll.common.util.HrmInfoUtil;
@@ -108,7 +109,7 @@ public class FieldShowValueConverter {
     private static int getModeBrowserId(RecordSet recordSet, String browserName) {
         recordSet.executeQuery("SELECT CUSTOMID from mode_browser b where  b.SHOWNAME = ?", browserName);
         recordSet.next();
-        return recordSet.getInt("CUSTOMID");
+        return Convert.toInt(recordSet.getString("CUSTOMID"), 0);
     }
 
     private static String getFieldDbType(int fieldId, RecordSet recordSet) {

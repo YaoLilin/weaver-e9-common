@@ -1,6 +1,7 @@
 package com.customization.yll.common.workflow;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.enu.LanguageType;
 import com.customization.yll.common.exception.FieldNotFoundException;
@@ -208,24 +209,43 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
     public String getSystemFieldValue(SystemParam systemParam) {
         switch (systemParam) {
             case TITLE:
-                return getTitle();
+                return WorkflowUtil.getRequestName(requestId, new RecordSet());
             case URGENT_LEVEL:
                 return getUrgentLevel();
             case CREAT_DATE:
-                return getCreateDate();
+                return WorkflowUtil.getWorkflowCreateDate(requestId, new RecordSet());
             case CREATE_DATE_TIME:
-                return getCreateDateTime();
+                return WorkflowUtil.getWorkflowCreateDateTime(requestId, new RecordSet());
             case ARCHIVE_DATE:
-                return getArchiveDate();
+                return WorkflowUtil.getWorkflowArchiveDate(requestId, new RecordSet());
             case ARCHIVE_DATE_TIME:
-                return getArchiveDateTime();
+                return WorkflowUtil.getWorkflowArchiveTime(requestId, new RecordSet());
             case CREATOR:
                 return getCreatorName();
             case CREATE_DEPARTMENT:
                 return getCreatorDepartment();
+            case CREATE_YEAR:
+                return getDateYear(WorkflowUtil.getWorkflowCreateDate(requestId, new RecordSet()));
+            case ARCHIVE_YEAR:
+                return getDateYear(WorkflowUtil.getWorkflowArchiveDate(requestId, new RecordSet()));
+            case CURRENT_YEAR:
+                return String.valueOf(Calendar.getInstance().get(Calendar.YEAR));
             default:
                 throw new IllegalArgumentException("未定义系统字段获取方法，系统字段：" + systemParam);
         }
+    }
+
+    /**
+     * 从流程日期中获取年份。
+     *
+     * @param date 流程日期，格式通常为 {@code yyyy-MM-dd}
+     * @return 年份；日期为空或格式不正确时返回空字符串
+     */
+    private String getDateYear(String date) {
+        if (StrUtil.isBlank(date) || date.length() < 4) {
+            return "";
+        }
+        return date.substring(0, 4);
     }
 
     /**
@@ -280,7 +300,7 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
             log.error("无法根据此请求id查询流程id，请求id：" + requestId);
             return;
         }
-        this.workflowId = recordSet.getInt("workflowid");
+        this.workflowId = Convert.toInt(recordSet.getString("workflowid"), 0);
         this.workflowTableName = WorkflowUtil.getWorkflowTableName(workflowId, new RecordSet());
     }
 
@@ -314,52 +334,8 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         return StringUtils.join(names, ",");
     }
 
-    @NotNull
-    private String getArchiveDateTime() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select lastoperatedate,lastoperatetime from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getString("lastoperatedate") + " " + recordSet.getString("lastoperatetime");
-    }
-
-    private String getArchiveDate() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select lastoperatedate from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getString("lastoperatedate");
-    }
-
-    @NotNull
-    private String getCreateDateTime() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select createdate,createtime from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getString("createdate") + " " + recordSet.getString("createtime");
-    }
-
-    private String getCreateDate() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select createdate from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getString("createdate");
-    }
-
-    private String getTitle() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select requestname from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getString("requestname");
-    }
-
-    private int getCreator() {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select creater from workflow_requestbase where requestid = ?", requestId);
-        recordSet.next();
-        return recordSet.getInt("creater");
-    }
-
     private String getCreatorDepartment() {
-        int creator = getCreator();
+        int creator = WorkflowUtil.getWorkflowCreatorId(requestId, new RecordSet());
         RecordSet recordSet = new RecordSet();
         recordSet.executeQuery("SELECT d.departmentname from hrmdepartment d join hrmresource h " +
                 "on h.departmentid = d.id where h.id = ?", creator);
@@ -368,7 +344,7 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
     }
 
     private String getCreatorName() {
-        int creator = getCreator();
+        int creator = WorkflowUtil.getWorkflowCreatorId(requestId, new RecordSet());
         log.info("获取到创建人id：" + creator);
         RecordSet recordSet = new RecordSet();
         String lastName = HrmInfoUtil.getLastName(creator, recordSet);
@@ -381,7 +357,7 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         RecordSet recordSet = new RecordSet();
         recordSet.executeQuery("select requestlevel from workflow_requestbase where requestid = ?", requestId);
         recordSet.next();
-        int requestLevel = recordSet.getInt("requestlevel");
+        int requestLevel = Convert.toInt(recordSet.getString("requestlevel"), 0);
         if (requestLevel == 0) {
             return "正常";
         } else if (requestLevel == 1) {

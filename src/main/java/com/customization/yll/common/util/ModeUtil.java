@@ -46,7 +46,7 @@ public class ModeUtil {
      *
      * @param tableName 建模表名
      * @param recordSet recordSet
-     * @return 建模id，如果获取不到则返回-1
+     * @return 建模id，如果查询不到数据则返回-1，如果建模id字段取不到值则返回 0
      */
     public static int getModeIdByTableName(String tableName, RecordSet recordSet) {
         String getModeIdSql = "select b.id from workflow_bill a,modeinfo b where a.tablename = ? and b.formid = a.id";
@@ -54,7 +54,7 @@ public class ModeUtil {
         if (!recordSet.next()) {
             return -1;
         }
-        return recordSet.getInt("id");
+        return Convert.toInt(recordSet.getString("id"), 0);
     }
 
     public static String getTableNameByModeId(int modeId, RecordSet recordSet) {
@@ -64,10 +64,17 @@ public class ModeUtil {
         return recordSet.getString("tablename");
     }
 
+    /**
+     * 根据查询id获取建模表名
+     *
+     * @param searchId  查询id
+     * @param recordSet recordSet
+     * @return 建模表名
+     */
     public static String getTableNameBySearchId(int searchId, RecordSet recordSet) {
         recordSet.executeQuery("SELECT modeid from mode_customsearch where id=?", searchId);
         recordSet.next();
-        int modeId = recordSet.getInt("modeid");
+        int modeId = Convert.toInt(recordSet.getString("modeid"), 0);
         return getTableNameByModeId(modeId, recordSet);
     }
 
@@ -108,7 +115,7 @@ public class ModeUtil {
         while (recordSet.next()) {
             SearchPageFieldInfo fieldInfo = new SearchPageFieldInfo();
             fieldInfo.setFieldName(recordSet.getString("fieldname"));
-            fieldInfo.setFieldId(recordSet.getInt("FIELDID"));
+            fieldInfo.setFieldId(Convert.toInt(recordSet.getString("FIELDID")));
             fieldInfo.setShow("1".equals(recordSet.getString("isshow")));
             fieldInfo.setShowName(recordSet.getString("LABELNAME"));
             fieldInfo.setDetailTable(recordSet.getString("detailtable"));
@@ -421,8 +428,7 @@ public class ModeUtil {
                 return Optional.empty();
             }
             recordSet.next();
-            int dataId = recordSet.getInt("id");
-            return Optional.of(dataId);
+            return Optional.ofNullable(Convert.toInt(recordSet.getString("id")));
         } catch (Exception e) {
             logger.error("根据uuid查询数据id发生异常，uuid：" + uuid, e);
             return Optional.empty();
@@ -494,7 +500,12 @@ public class ModeUtil {
                 logger.warn("无法查询到数据id，uuid:" + uuid);
                 continue;
             }
-            ids.add(recordSet.getInt("id"));
+            Integer dataId = Convert.toInt(recordSet.getString("id"));
+            if (dataId == null) {
+                logger.warn("根据uuid查询数据id取到的值为空，uuid:" + uuid);
+                continue;
+            }
+            ids.add(dataId);
         }
         return ids;
     }

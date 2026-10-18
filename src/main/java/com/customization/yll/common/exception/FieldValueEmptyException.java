@@ -5,7 +5,7 @@ package com.customization.yll.common.exception;
  * @desc 字段值空异常
  * @date 2024/7/10
  */
-public class FieldValueEmptyException extends RuntimeException{
+public class FieldValueEmptyException extends RuntimeException implements FrontErrorMessage{
     private String fieldName;
 
     public FieldValueEmptyException(String message) {

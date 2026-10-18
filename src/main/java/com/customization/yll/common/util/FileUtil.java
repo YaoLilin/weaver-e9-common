@@ -21,6 +21,35 @@ import java.security.NoSuchAlgorithmException;
 public class FileUtil {
 
     /**
+     * 获取不重名的保存路径，原路径可用时保持原名。
+     * <p>重名时在扩展名前追加标识，再次重名时追加从 2 开始的序号，
+     * 例如：附件.pdf、附件-123.pdf、附件-123-(2).pdf。</p>
+     *
+     * @param saveFile 原始保存路径
+     * @param suffix 重名时追加的标识，例如附件 ID
+     * @return 未被占用的保存路径；本方法不创建文件
+     */
+    public static String getAvailableFilePath(String saveFile, String suffix) {
+        File originalFile = new File(saveFile);
+        if (!originalFile.exists()) {
+            return saveFile;
+        }
+        String fileName = originalFile.getName();
+        int extensionIndex = fileName.lastIndexOf('.');
+        boolean hasExtension = extensionIndex > 0;
+        String prefix = hasExtension ? fileName.substring(0, extensionIndex) : fileName;
+        String extension = hasExtension ? fileName.substring(extensionIndex) : "";
+        String renamedPrefix = prefix + "-" + suffix;
+        File candidate = new File(originalFile.getParentFile(), renamedPrefix + extension);
+        int sequence = 2;
+        while (candidate.exists()) {
+            candidate = new File(originalFile.getParentFile(), renamedPrefix + "-(" + sequence + ")" + extension);
+            sequence++;
+        }
+        return candidate.getPath();
+    }
+
+    /**
      * 获取文件md5（大写）
      *
      * @param filePath 文件路径

@@ -1,12 +1,16 @@
 package com.customization.yll.common.util;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.convert.Convert;
 import cn.hutool.core.map.MapUtil;
+import cn.hutool.core.util.StrUtil;
 import com.api.doc.detail.service.DocAccService;
 import com.api.doc.detail.service.DocSaveService;
 import com.api.doc.detail.util.DocDownloadCheckUtil;
+import com.customization.yll.common.bean.DocInfo;
 import com.customization.yll.common.doc.bean.DocFileInfo;
 import com.customization.yll.common.doc.constants.DocFileType;
+import com.customization.yll.common.doc.constants.DocStatus;
 import com.customization.yll.common.exception.SqlExecuteException;
 import com.weaver.formmodel.mobile.utils.AttachUtil;
 import lombok.experimental.UtilityClass;
@@ -18,12 +22,13 @@ import weaver.integration.logging.Logger;
 import weaver.integration.logging.LoggerFactory;
 import weaver.wps.CommonUtil;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.FileSystems;
-import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.io.OutputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -37,7 +42,48 @@ public class DocUtil {
     public static final int MAIN_BODY_FILE = 1;
     public static final int ATTACHMENT_FILE = 2;
     public static final int ALL_FILE = 2;
+    /**
+     * 文件读写的缓冲区大小，8KB
+     */
+    private static final int READ_BUFFER_SIZE = 8192;
+    /**
+     * 读取文件时预分配缓冲区的上限，1MB，超过此大小的文件由缓冲区自行扩容，避免一次性申请过大内存
+     */
+    private static final int MAX_READ_BUFFER_SIZE = 1024 * 1024;
     private static final Logger log = LoggerFactory.getLogger(DocUtil.class);
+
+    /**
+     * 根据文档 ID 获取文档基础信息。
+     *
+     * @param docId     文档 ID，对应 docdetail.id
+     * @param recordSet 数据库查询对象
+     * @return 文档信息；文档不存在时返回 {@link Optional#empty()}
+     */
+    public static Optional<DocInfo> getDocInfo(int docId, RecordSet recordSet) {
+        String sql = "SELECT docstatus,id,seccategory,docsubject,doccreaterid,doccreatedate,doccreatetime,"
+                + "doclastmoddate,doclastmodtime,sumreadcount FROM docdetail WHERE id=?";
+        if (!recordSet.executeQuery(sql, docId)) {
+            throw new SqlExecuteException("根据文档 ID 查询文档信息失败，docId:" + docId, sql);
+        }
+        if (!recordSet.next()) {
+            return Optional.empty();
+        }
+        DocInfo docInfo = new DocInfo();
+        String docStatus = recordSet.getString("docstatus");
+        if (StrUtil.isNotBlank(docStatus)) {
+            docInfo.setDocStatus(DocStatus.fromValue(Integer.parseInt(docStatus)));
+        }
+        docInfo.setId(Convert.toInt(recordSet.getString("id")));
+        docInfo.setSecCategory(Convert.toInt(recordSet.getString("seccategory")));
+        docInfo.setDocSubject(recordSet.getString("docsubject"));
+        docInfo.setDocCreatorId(Convert.toInt(recordSet.getString("doccreaterid")));
+        docInfo.setDocCreateDate(recordSet.getString("doccreatedate"));
+        docInfo.setDocCreateTime(recordSet.getString("doccreatetime"));
+        docInfo.setDocLastModDate(recordSet.getString("doclastmoddate"));
+        docInfo.setDocLastModTime(recordSet.getString("doclastmodtime"));
+        docInfo.setSumReadCount(Convert.toInt(recordSet.getString("sumreadcount"), 0));
+        return Optional.of(docInfo);
+    }
 
     /**
      * 获取流程存为文档的实体文件，只会获取到最后流程生成的文件
@@ -66,18 +112,19 @@ public class DocUtil {
                     break;
                 }
             }
+            Integer currentRowDocId = Convert.toInt(recordSet.getString("docid"), 0);
             if (docId == 0) {
-                docId = recordSet.getInt("docid");
+                docId = currentRowDocId;
             }
-            if (docId != recordSet.getInt("docid")) {
+            if (docId != currentRowDocId) {
                 break;
             }
-            int imageFileId = recordSet.getInt("IMAGEFILEID");
+            int imageFileId = Convert.toInt(recordSet.getString("IMAGEFILEID"), 0);
             String imageFileName = recordSet.getString("IMAGEFILENAME");
             String saveFile = savePath + getSeparator() + imageFileName;
-            getImageFile(imageFileId, saveFile);
+            saveFile = saveImageFile(imageFileId, saveFile);
             DocFileInfo docFileInfo = new DocFileInfo();
-            docFileInfo.setDocId(recordSet.getInt("docid"));
+            docFileInfo.setDocId(Convert.toInt(recordSet.getString("docid")));
             docFileInfo.setFileName(recordSet.getString("IMAGEFILENAME"));
             docFileInfo.setFileType(DocFileType.ATTACHMENT);
             docFileInfo.setImageFileId(imageFileId);
@@ -143,7 +190,8 @@ public class DocUtil {
         while (recordSet.next()) {
             String fileName = recordSet.getString("IMAGEFILENAME");
             String saveFile = savePath + getSeparator() + fileName;
-            getImageFile(recordSet.getInt("IMAGEFILEID"), saveFile);
+            int imageFileId = Convert.toInt(recordSet.getString("IMAGEFILEID"), 0);
+            saveFile = saveImageFile(imageFileId, saveFile);
             paths.add(saveFile);
         }
         return paths;
@@ -195,14 +243,45 @@ public class DocUtil {
     /**
      * 获取文档附件的文件路径
      *
+     * <p>写出文件使用 java.io（{@link FileOutputStream}）而不是 {@code Files.copy}：
+     * {@code Files.*} 走 java.nio、{@link File} 系列走 java.io，两者把路径转成字节时使用的字符集来源不同
+     * （java.io 用 JVM 内部平台编码，java.nio 用系统属性 {@code sun.jnu.encoding}）。
+     * 附件名通常含中文，若两套编码不一致，会出现「写出的中文名文件，用 java.io 读不到」，
+     * 因此本类内所有文件读写统一使用 java.io，保证「写的和读的」是同一套编码。
+     * 目标文件已存在时抛出异常，避免覆盖。需要自动处理重名时使用
+     * {@link #saveImageFile(int, String)}。</p>
+     *
      * @param imageFileId 文件id
      * @param saveFile    文件保存路径
      * @throws IOException 获取文件时发生异常
      */
     public static void getImageFile(int imageFileId, String saveFile) throws IOException {
         try (InputStream inputStream = ImageFileManager.getInputStreamById(imageFileId)) {
-            Files.copy(inputStream,Paths.get(saveFile));
+            if (inputStream == null) {
+                throw new IOException("无法获取附件输入流，imageFileId:" + imageFileId);
+            }
+            File target = new File(saveFile);
+            if (!target.createNewFile()) {
+                throw new IOException("目标文件已存在，无法保存附件，imageFileId:" + imageFileId + "，路径:" + saveFile);
+            }
+            try (FileOutputStream outputStream = new FileOutputStream(target)) {
+                copy(inputStream, outputStream);
+            }
         }
+    }
+
+    /**
+     * 保存附件并返回实际路径，重名时依次追加附件 ID 和从 2 开始的序号。
+     *
+     * @param imageFileId 附件 ID
+     * @param saveFile 原始保存路径
+     * @return 实际文件保存路径
+     * @throws IOException 获取附件或保存文件失败时抛出
+     */
+    public static String saveImageFile(int imageFileId, String saveFile) throws IOException {
+        String actualPath = FileUtil.getAvailableFilePath(saveFile, String.valueOf(imageFileId));
+        getImageFile(imageFileId, actualPath);
+        return actualPath;
     }
 
     /**
@@ -221,7 +300,7 @@ public class DocUtil {
         while (recordSet.next()) {
             String fileName = recordSet.getString("imagefilename");
             log.info("文件名称：" + fileName);
-            int imageFileId = recordSet.getInt("imagefileid");
+            int imageFileId = Convert.toInt(recordSet.getString("imagefileid"), 0);
             boolean isAttachment = "1".equals(recordSet.getString("isextfile"));
             DocFileType fileType = isAttachment ? DocFileType.ATTACHMENT : DocFileType.MAIN_BODY;
             DocFileInfo docFileInfo = new DocFileInfo();
@@ -232,7 +311,7 @@ public class DocUtil {
             docFileInfo.setFilePath("");
             docFileInfo.setFromZip(false);
             docFileInfo.setType(recordSet.getString("docfiletype"));
-            docFileInfo.setVersionId(recordSet.getInt("versionid"));
+            docFileInfo.setVersionId(Convert.toInt(recordSet.getString("versionid")));
             fileInfoList.add(docFileInfo);
         }
         return fileInfoList;
@@ -247,6 +326,48 @@ public class DocUtil {
     public static Optional<DocFileInfo> getMainBodyDocFileInfo(int docId, RecordSet recordSet) {
         List<DocFileInfo> docFileInfos = getDocFileInfos(docId, recordSet);
         return docFileInfos.stream().filter(i -> i.getFileType() == DocFileType.MAIN_BODY).findAny();
+    }
+
+    /**
+     * 根据附件 ID 查询其所属的文档 ID。
+     *
+     * <p>同一附件可能在 {@code docimagefile} 中保留多个版本记录，此处按版本号倒序取最新记录。</p>
+     *
+     * @param imageFileId 附件 ID，即 imagefile.imagefileid
+     * @param recordSet   数据库查询对象
+     * @return 所属文档 ID；附件未关联文档时返回空
+     */
+    public static Optional<Integer> getDocIdByImageFileId(int imageFileId, RecordSet recordSet) {
+        String sql = "SELECT docid FROM docimagefile WHERE imagefileid=? ORDER BY versionid DESC";
+        if (!recordSet.executeQuery(sql, imageFileId)) {
+            throw new SqlExecuteException("根据附件 ID 查询所属文档失败，imageFileId:" + imageFileId, sql);
+        }
+        if (!recordSet.next()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("docid")));
+    }
+
+    /**
+     * 根据文档 ID 查询文档创建人 ID。
+     *
+     * @param docId     文档 ID，即 docdetail.id
+     * @param recordSet 数据库查询对象
+     * @return 文档创建人人力资源 ID；文档不存在或未设置创建人时返回空
+     */
+    public static Optional<Integer> getDocCreatorIdByDocId(int docId, RecordSet recordSet) {
+        String sql = "SELECT doccreaterid FROM docdetail WHERE id=?";
+        if (!recordSet.executeQuery(sql, docId)) {
+            throw new SqlExecuteException("根据文档 ID 查询文档创建人失败，docId:" + docId, sql);
+        }
+        if (!recordSet.next()) {
+            return Optional.empty();
+        }
+        Integer docCreatorId = Convert.toInt(recordSet.getString("doccreaterid"));
+        if (docCreatorId == null || docCreatorId <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(docCreatorId);
     }
 
     /**
@@ -372,12 +493,13 @@ public class DocUtil {
                 throw new SqlExecuteException("更新标识为正文失败");
             }
         }
-        if (-1 == MapUtil.getInt(result, "docId")) {
+        Integer resultDocId = MapUtil.getInt(result, "docId");
+        if (resultDocId == null || -1 == resultDocId) {
             log.info("文档文件替换不成功，正在处理，docId:"+ docId);
             recordSet.executeQuery("SELECT id FROM docimagefile WHERE docid=? AND imagefileid=?",
                     docId, oldImageFileId);
             recordSet.next();
-            int id = recordSet.getInt("id");
+            int id = Convert.toInt(recordSet.getString("id"), 0);
             log.info("查询到的docimagefile表id：" + id);
 
             String updateSql = "UPDATE docimagefile SET id=?,docid=?,isextfile=? WHERE imagefileid=?";
@@ -427,31 +549,60 @@ public class DocUtil {
 
     /**
      * 将实体文件生成附件
+     *
+     * <p><b>读取文件使用 java.io（{@link FileInputStream}），不要改成 {@code Files.readAllBytes}。</b>
+     * {@link File#exists()} 走 java.io，{@code Files.*} 走 java.nio，两者把路径转成字节时使用的字符集
+     * 来源不同：java.io 用 JVM 内部平台编码（由进程的 LANG/LC_ALL 推导，命令行的 {@code -D} 改不动），
+     * java.nio 用系统属性 {@code sun.jnu.encoding}。两者不一致时，含中文的文件名会出现
+     * 「写入成功、{@code File.exists()} 为 true，但 {@code Files.readAllBytes} 抛 NoSuchFileException」，
+     * 因此本类内读写必须使用同一套 API。
+     *
      * @param fileName 附件名称
      * @param filePath 附件路径
      * @return 附件id
      * @throws IOException IO异常
      */
-    public static int createNewImageFile(String fileName,String filePath) throws IOException {
+    public static int createNewImageFile(String fileName, String filePath) throws IOException {
+        byte[] fileData = readFileBytes(new File(filePath));
+        log.info("读取文件生成附件，附件名称：" + fileName + "，文件路径：" + filePath
+                + "，文件大小：" + fileData.length + " 字节");
+        return createNewImageFile(fileName, fileData);
+    }
+
+    /**
+     * 将文件内容生成附件，调用方无需先把文件落到磁盘，可彻底避开路径编码问题
+     *
+     * @param fileName 附件名称
+     * @param fileData 文件内容
+     * @return 附件id
+     */
+    public static int createNewImageFile(String fileName, byte[] fileData) {
         ImageFileManager imageFileManager = new ImageFileManager();
         imageFileManager.resetParameter();
         imageFileManager.setImagFileName(fileName);
-        imageFileManager.setData(Files.readAllBytes(Paths.get(filePath)));
+        imageFileManager.setData(fileData);
         return imageFileManager.saveImageFile();
     }
 
     /**
      * 将传入的文件生成为文档，传入的文件会保存为文档附件
-     * @param filePath 文档附件文件路径
-     * @param docDirId 文档目录id
-     * @param docName 文档名称，需要带上文件名后缀
+     *
+     * @param filePath   文档附件文件路径
+     * @param docDirId   文档目录id
+     * @param docName    文档名称，需要带上文件名后缀
      * @param docCreator 文档创建者id
-     * @return 文档id
+     * @return 文档id；文件不存在、不是普通文件或内容为空时返回 {@link Optional#empty()}
      */
     public static Optional<Integer> createDocByFile(String filePath, int docDirId, String docName, int docCreator) {
         File file = new File(filePath);
         if (!file.exists()) {
-            log.error("创建文档失败，文件不存在");
+            log.error("创建文档失败，文件不存在，文件路径：" + filePath);
+            return Optional.empty();
+        }
+        // 生成后立即校验，避免把空文件或目录当成附件写入，同时把校验明细打进日志便于定位
+        if (!file.isFile() || file.length() == 0) {
+            log.error("创建文档失败，文件不是有效文件，文件路径：" + filePath + "，isFile：" + file.isFile()
+                    + "，文件大小：" + file.length() + " 字节");
             return Optional.empty();
         }
         int newImageFile;
@@ -471,8 +622,52 @@ public class DocUtil {
         }
     }
 
+    /**
+     * 使用 java.io 一次性读取文件全部内容
+     *
+     * <p>不要用 {@code Files.readAllBytes}，原因见 {@link #createNewImageFile(String, String)} 的说明。</p>
+     *
+     * @param file 待读取的文件
+     * @return 文件内容
+     * @throws IOException 文件不存在或读取失败时抛出
+     */
+    private static byte[] readFileBytes(File file) throws IOException {
+        long fileLength = file.length();
+        int initialCapacity = (int) Math.min(Math.max(fileLength, READ_BUFFER_SIZE), MAX_READ_BUFFER_SIZE);
+        try (InputStream inputStream = new FileInputStream(file);
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream(initialCapacity)) {
+            copy(inputStream, outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    /**
+     * 把输入流中的数据全部写入输出流，调用方负责关闭流
+     *
+     * @param inputStream  输入流
+     * @param outputStream 输出流
+     * @throws IOException 读写失败时抛出
+     */
+    private static void copy(InputStream inputStream, OutputStream outputStream) throws IOException {
+        byte[] buffer = new byte[READ_BUFFER_SIZE];
+        int readLength;
+        while ((readLength = inputStream.read(buffer)) != -1) {
+            outputStream.write(buffer, 0, readLength);
+        }
+    }
+
+    /**
+     * 获取当前系统的路径分隔符
+     *
+     * <p>这里用 {@link File#separator} 而不是 {@code FileSystems.getDefault().getSeparator()}：后者属于
+     * java.nio，而本类刻意保持「文件读写全部走 java.io」这条不变量，以便用
+     * {@code grep "^import java.nio"} 一次性机械校验（原因见 {@link #createNewImageFile(String, String)}）。
+     * 两者取值在所有平台一致，仅为分隔符字符串，不涉及路径到字节的转换。</p>
+     *
+     * @return 路径分隔符
+     */
     private static String getSeparator() {
-        return FileSystems.getDefault().getSeparator();
+        return File.separator;
     }
 
 }

@@ -29,15 +29,20 @@ import java.util.Map;
  * @date 2024/7/5
  */
 public class EcologyTokenManager {
-    private static final String TOKEN_CACHE_KEY = "DEV_SERVER_TOKEN";
-    private static final String TOKEN_TIME_KEY = "DEV_TOKEN_TIME";
+    private static final String TOKEN_CACHE_KEY_PREFIX = "DEV_SERVER_TOKEN";
+    private static final String TOKEN_TIME_KEY_PREFIX = "DEV_TOKEN_TIME";
     private static final int TEN_MINUTES = 60 * 10;
     public static final int SEVEN_DAY_SECOND = 60 * 60 * 24 * 7;
-    private static final String SECRET_CACHE_KEY = "DEV_SERVER_SECRET";
-    private static final String PUBLIC_KEY_CACHE_KEY = "DEV_SERVER_PUBLIC_KEY";
+    private static final String SECRET_CACHE_KEY_PREFIX = "DEV_SERVER_SECRET";
+    private static final String PUBLIC_KEY_CACHE_KEY_PREFIX = "DEV_SERVER_PUBLIC_KEY";
+    private static final String CACHE_KEY_SEPARATOR = ":";
     private final Logger log = LoggerFactory.getLogger(this.getClass());
     private final String appId;
     private final String serverAddress;
+    private final String tokenCacheKey;
+    private final String tokenTimeCacheKey;
+    private final String secretCacheKey;
+    private final String publicKeyCacheKey;
 
     /**
      * @param appId         ecology系统发放的授权许可证(appid)
@@ -46,6 +51,10 @@ public class EcologyTokenManager {
     public EcologyTokenManager(String appId, String serverAddress) {
         this.appId = appId;
         this.serverAddress = serverAddress;
+        this.tokenCacheKey = buildCacheKey(TOKEN_CACHE_KEY_PREFIX);
+        this.tokenTimeCacheKey = buildCacheKey(TOKEN_TIME_KEY_PREFIX);
+        this.secretCacheKey = buildCacheKey(SECRET_CACHE_KEY_PREFIX);
+        this.publicKeyCacheKey = buildCacheKey(PUBLIC_KEY_CACHE_KEY_PREFIX);
     }
 
     /**
@@ -67,13 +76,13 @@ public class EcologyTokenManager {
      */
     public Map<String, String> getHeaderWithToken(String userId,boolean isNewToken) {
         // 从缓存获取公钥，可能为空
-        String publicKey = Util.null2String(CacheUtil.getCache(PUBLIC_KEY_CACHE_KEY));
+        String publicKey = Util.null2String(CacheUtil.getCache(publicKeyCacheKey));
         String token = getToken(isNewToken, publicKey);
         if (StrUtil.isBlank(token)) {
             return Collections.emptyMap();
         }
         // 重新获取公钥
-        publicKey = Util.null2String(CacheUtil.getCache(PUBLIC_KEY_CACHE_KEY));
+        publicKey = Util.null2String(CacheUtil.getCache(publicKeyCacheKey));
         Map<String, String> header = new HashMap<>(3);
         header.put("appid", appId);
         header.put("token", token);
@@ -98,22 +107,22 @@ public class EcologyTokenManager {
      * @return token，如果获取失败返回空字符串
      */
     public String getToken(boolean isNewToken, String publicKey) {
-        Object cacheValue = CacheUtil.getCache(TOKEN_CACHE_KEY);
+        Object cacheValue = CacheUtil.getCache(tokenCacheKey);
         log.info("缓存中的token是否存在："+ (cacheValue != null));
         if (StrUtil.isNotEmpty(publicKey) && !isTokenOverDue() && !isNewToken) {
             log.info("获取缓存中的token");
             return (String) cacheValue;
         }
         log.info("获取新的token");
-        String secret = Util.null2String(CacheUtil.getCache(SECRET_CACHE_KEY));
+        String secret = Util.null2String(CacheUtil.getCache(secretCacheKey));
         String encryptSecret = getEncryptSecret(publicKey, secret);
         if (encryptSecret.isEmpty()) {
             return "";
         }
         try {
             String token = fetchToken(encryptSecret);
-            CacheUtil.putCache(TOKEN_CACHE_KEY, token, TEN_MINUTES);
-            CacheUtil.putCache(TOKEN_TIME_KEY, System.currentTimeMillis()+"", TEN_MINUTES);
+            CacheUtil.putCache(tokenCacheKey, token, TEN_MINUTES);
+            CacheUtil.putCache(tokenTimeCacheKey, System.currentTimeMillis()+"", TEN_MINUTES);
             return token;
         } catch (ApiCallException | ApiResultFailedException e) {
             log.error("获取token失败", e);
@@ -146,8 +155,8 @@ public class EcologyTokenManager {
      * @return 如果过期返回true
      */
     private boolean isTokenOverDue() {
-        Object tokenCache = CacheUtil.getCache(TOKEN_CACHE_KEY);
-        Object tokenTimeCache = CacheUtil.getCache(TOKEN_TIME_KEY);
+        Object tokenCache = CacheUtil.getCache(tokenCacheKey);
+        Object tokenTimeCache = CacheUtil.getCache(tokenTimeCacheKey);
         log.info("tokenTimeCache:"+Util.null2String(tokenTimeCache));
         boolean isRedis = CacheUtil.isRedis();
         log.info("是否为redis:"+isRedis);
@@ -190,9 +199,9 @@ public class EcologyTokenManager {
             String spk = resultJson.getString("spk");
             //ECOLOGY返回的系统密钥
             String secret = resultJson.getString("secrit");
-            CacheUtil.putCache(PUBLIC_KEY_CACHE_KEY, StrUtil.nullToEmpty(spk),
+            CacheUtil.putCache(publicKeyCacheKey, StrUtil.nullToEmpty(spk),
                     SEVEN_DAY_SECOND);
-            CacheUtil.putCache(SECRET_CACHE_KEY, StrUtil.nullToEmpty(secret),
+            CacheUtil.putCache(secretCacheKey, StrUtil.nullToEmpty(secret),
                     SEVEN_DAY_SECOND);
             PublicKeyAndSecret publicKeyAndSecret = new PublicKeyAndSecret();
             publicKeyAndSecret.publicKey = spk;
@@ -232,8 +241,19 @@ public class EcologyTokenManager {
      * @return token，如果获取失败返回空字符串
      */
     public String getToken(boolean isNewToken) {
-        String publicKey = Util.null2String(CacheUtil.getCache(PUBLIC_KEY_CACHE_KEY));
+        String publicKey = Util.null2String(CacheUtil.getCache(publicKeyCacheKey));
         return getToken(isNewToken, publicKey);
+    }
+
+    /**
+     * 创建指定目标系统的缓存键。<br>
+     * 不同的目标系统会持有各自的 Token、密钥及公钥，避免跨系统复用认证信息。
+     *
+     * @param cacheKeyPrefix 缓存键前缀
+     * @return 由缓存键前缀、目标系统地址和应用标识组成的缓存键
+     */
+    private String buildCacheKey(String cacheKeyPrefix) {
+        return cacheKeyPrefix + CACHE_KEY_SEPARATOR + serverAddress + CACHE_KEY_SEPARATOR + appId;
     }
 
     private void verifyTokenResult(String result) {

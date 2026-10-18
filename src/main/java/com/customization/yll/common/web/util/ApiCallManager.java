@@ -317,6 +317,38 @@ public class ApiCallManager {
     }
 
     /**
+     * 发送 {@code multipart/form-data} POST 请求。
+     *
+     * <p>该方法可用于上传文件，也可用于仅包含普通表单字段的 multipart 请求。</p>
+     *
+     * @param apiUrl 接口地址
+     * @param parts  多部分请求体参数列表
+     * @param header 请求头；key 为 Header 名称，value 为 Header 值
+     * @return 请求结果
+     * @throws IOException io异常
+     */
+    public Response postMultipart(String apiUrl, List<MultipartBody.Part> parts, Map<String, String> header)
+            throws IOException {
+        MultipartBody.Builder builder = new MultipartBody.Builder()
+                .setType(MultipartBody.FORM);
+
+        for (MultipartBody.Part part : parts) {
+            builder.addPart(part);
+        }
+
+        RequestBody requestBody = builder.build();
+        Request.Builder requestBuilder = new Request.Builder()
+                .url(apiUrl)
+                .post(requestBody);
+        if (header != null && !header.isEmpty()) {
+            for (Map.Entry<String, String> entry : header.entrySet()) {
+                requestBuilder.addHeader(entry.getKey(), entry.getValue());
+            }
+        }
+        return okHttpClient.newCall(requestBuilder.build()).execute();
+    }
+
+    /**
      * 文件上传请求 <br>
      * <p>
      * 使用示例：
@@ -349,28 +381,7 @@ public class ApiCallManager {
      * @throws IOException io异常
      */
     public Response uploadFile(String apiUrl, List<MultipartBody.Part> parts, Map<String, String> header) throws IOException {
-        MultipartBody.Builder builder = new MultipartBody.Builder()
-                .setType(MultipartBody.FORM);
-
-        // 添加所有parts
-        for (MultipartBody.Part part : parts) {
-            builder.addPart(part);
-        }
-
-        RequestBody requestBody = builder.build();
-
-        Request.Builder requestBuilder = new Request.Builder()
-                .url(apiUrl)
-                .post(requestBody);
-
-        if (header != null && !header.isEmpty()) {
-            for (Map.Entry<String, String> entry : header.entrySet()) {
-                requestBuilder.addHeader(entry.getKey(), entry.getValue());
-            }
-        }
-
-        Request request = requestBuilder.build();
-        return okHttpClient.newCall(request).execute();
+        return postMultipart(apiUrl, parts, header);
     }
 
     /**

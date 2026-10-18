@@ -28,7 +28,7 @@ public class HrmInfoUtil {
         if (!recordSet.next()) {
             return Optional.empty();
         }
-        return Optional.of(recordSet.getInt("id"));
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("id")));
     }
 
     /**
@@ -52,6 +52,13 @@ public class HrmInfoUtil {
         return recordSet.getString("lastname");
     }
 
+    /**
+     * 获取岗位名称
+     *
+     * @param userId    用户id
+     * @param recordSet RecordSet
+     * @return 岗位名称
+     */
     public static String getPostName(Integer userId, RecordSet recordSet) {
         recordSet.executeQuery("SELECT j.jobtitlename from hrmjobtitles j,hrmresource h WHERE h.id =? AND j.id = h.jobtitle"
                 , userId);

@@ -1,7 +1,9 @@
 package com.customization.yll.common.util;
 
+import cn.hutool.core.convert.Convert;
 import com.api.formmode.page.util.Util;
 import com.customization.yll.common.bean.WorkflowNodeInfo;
+import com.customization.yll.common.exception.SqlExecuteException;
 import lombok.experimental.UtilityClass;
 import org.jetbrains.annotations.Nullable;
 import weaver.conn.RecordSet;
@@ -246,14 +248,61 @@ public class WorkflowUtil {
      * @param requestId 请求id
      * @param recordSet recordSet
      * @return 流程的归档时间
+     * @throws SqlExecuteException 查询失败时抛出
      */
     public static String getWorkflowArchiveTime(int requestId, RecordSet recordSet) {
-        recordSet.executeQuery("select lastoperatedate,lastoperatetime from workflow_requestbase " +
-                "where requestid=? and currentnodetype='3'", requestId);
+        String sql = "select lastoperatedate,lastoperatetime from workflow_requestbase "
+                + "where requestid=? and currentnodetype='3'";
+        if (!recordSet.executeQuery(sql, requestId)) {
+            throw new SqlExecuteException("查询流程归档时间失败，requestId:" + requestId, sql);
+        }
         if (!recordSet.next()) {
             return "";
         }
         return recordSet.getString("lastoperatedate") + " " + recordSet.getString("lastoperatetime");
+    }
+
+    /**
+     * 获取流程归档日期；未归档或记录不存在时返回空字符串。
+     *
+     * @param requestId 流程请求 ID
+     * @param recordSet 数据库查询对象
+     * @return 归档日期，格式为 yyyy-MM-dd
+     * @throws SqlExecuteException 查询失败时抛出
+     */
+    public static String getWorkflowArchiveDate(int requestId, RecordSet recordSet) {
+        return getWorkflowArchiveTime(requestId, recordSet).split(" ", 2)[0];
+    }
+
+    /**
+     * 获取流程创建日期和时间；记录不存在时返回空字符串。
+     *
+     * @param requestId 流程请求 ID
+     * @param recordSet 数据库查询对象
+     * @return 创建日期和时间，格式为 yyyy-MM-dd HH:mm:ss
+     * @throws SqlExecuteException 查询失败时抛出
+     */
+    public static String getWorkflowCreateDateTime(int requestId, RecordSet recordSet) {
+        String sql = "select createdate,createtime from workflow_requestbase where requestid=?";
+        if (!recordSet.executeQuery(sql, requestId)) {
+            throw new SqlExecuteException("查询流程创建时间失败，requestId:" + requestId, sql);
+        }
+        if (!recordSet.next()) {
+            return "";
+        }
+        return recordSet.getString("createdate") + " " + recordSet.getString("createtime");
+    }
+
+    /**
+     * 获取流程创建日期；记录不存在时返回空字符串。
+     *
+     * @param requestId 流程请求 ID
+     * @param recordSet 数据库查询对象
+     * @return 创建日期，格式为 yyyy-MM-dd
+     * @throws SqlExecuteException 查询失败时抛出
+     */
+    public static String getWorkflowCreateDate(int requestId, RecordSet recordSet) {
+        return getWorkflowCreateDateTime(requestId, recordSet).split(" ", 2)[0];
     }
 
     /**
@@ -274,12 +323,12 @@ public class WorkflowUtil {
      *
      * @param requestId 请求id
      * @param recordSet recordSet
-     * @return 流程创建人id
+     * @return 流程创建人id，取不到值时返回 0
      */
     public static int getWorkflowCreatorId(int requestId, RecordSet recordSet) {
         recordSet.executeQuery("select creater from workflow_requestbase where requestid=?", requestId);
         recordSet.next();
-        return recordSet.getInt("creater");
+        return Convert.toInt(recordSet.getString("creater"), 0);
     }
 
     /**
@@ -342,10 +391,17 @@ public class WorkflowUtil {
         return result;
     }
 
+    /**
+     * 获取流程的流程id
+     *
+     * @param requestId 请求id
+     * @param recordSet recordSet
+     * @return 流程id，取不到值时返回 0
+     */
     public static int getWorkflowId(int requestId, RecordSet recordSet) {
         recordSet.executeQuery("select workflowid from workflow_requestbase where requestid=?", requestId);
         recordSet.next();
-        return recordSet.getInt("workflowid");
+        return Convert.toInt(recordSet.getString("workflowid"), 0);
     }
 
     /**
@@ -361,10 +417,11 @@ public class WorkflowUtil {
         if (!recordSet.next()) {
             return Optional.empty();
         }
-        if (!recordSet.getString("activeversionid").isEmpty()) {
-            return Optional.of(recordSet.getInt("activeversionid"));
+        Integer activeVersionId = Convert.toInt(recordSet.getString("activeversionid"));
+        if (activeVersionId != null) {
+            return Optional.of(activeVersionId);
         }
-        return Optional.of(recordSet.getInt("id"));
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("id")));
     }
 
     /**
@@ -381,7 +438,7 @@ public class WorkflowUtil {
             return result;
         }
         while (recordSet.next()) {
-            result.add(recordSet.getInt("id"));
+            result.add(Convert.toInt(recordSet.getString("id"), 0));
         }
         return result;
     }
@@ -401,7 +458,7 @@ public class WorkflowUtil {
         if (!recordSet.next()) {
             return Optional.empty();
         }
-        return Optional.of(recordSet.getInt("formid"));
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("formid")));
     }
 
     /**
@@ -418,7 +475,7 @@ public class WorkflowUtil {
                 "WHERE n.workflowid=?", workflowId);
         while (recordSet.next()) {
             WorkflowNodeInfo nodeInfo = new WorkflowNodeInfo();
-            nodeInfo.setId(recordSet.getInt("id"));
+            nodeInfo.setId(Convert.toInt(recordSet.getString("id"), 0));
             nodeInfo.setNodeName(recordSet.getString("nodename"));
             nodeInfo.setAttribute(recordSet.getString("nodeattribute"));
             nodeInfo.setNodeType(recordSet.getString("nodetype"));
@@ -462,7 +519,7 @@ public class WorkflowUtil {
         if (!recordSet.next()) {
             return Optional.empty();
         }
-        return Optional.of(recordSet.getInt("id"));
+        return Optional.ofNullable(Convert.toInt(recordSet.getString("id")));
     }
 
     /**
@@ -484,7 +541,7 @@ public class WorkflowUtil {
         }
         recordSet.executeQuery(sql, requestId, nodeId);
         while (recordSet.next()) {
-            operatorIds.add(recordSet.getInt("userid"));
+            addIfNotNull(operatorIds, recordSet.getString("userid"));
         }
         return operatorIds;
     }
@@ -508,7 +565,7 @@ public class WorkflowUtil {
         }
         recordSet.executeQuery(sql, requestId);
         while (recordSet.next()) {
-            operatorIds.add(recordSet.getInt("userid"));
+            addIfNotNull(operatorIds, recordSet.getString("userid"));
         }
         return operatorIds;
     }
@@ -518,12 +575,12 @@ public class WorkflowUtil {
      *
      * @param requestId 请求id
      * @param recordSet recordSet
-     * @return 当前流程节点id
+     * @return 当前流程节点id，取不到值时返回 0
      */
     public static int getCurrentNodeId(int requestId, RecordSet recordSet) {
         recordSet.executeQuery("select currentnodeid from workflow_requestbase where requestid=?", requestId);
         recordSet.next();
-        return recordSet.getInt("currentnodeid");
+        return Convert.toInt(recordSet.getString("currentnodeid"), 0);
     }
 
     /**
@@ -537,7 +594,7 @@ public class WorkflowUtil {
         List<Integer> result = new ArrayList<>();
         recordSet.executeQuery("SELECT nownodeid FROM workflow_nownode WHERE requestid = ?", requestId);
         while (recordSet.next()) {
-            result.add(recordSet.getInt("nownodeid"));
+            addIfNotNull(result, recordSet.getString("nownodeid"));
         }
         return result;
     }
@@ -594,6 +651,22 @@ public class WorkflowUtil {
         }
         recordSet.next();
         return recordSet.getString(fieldName);
+    }
+
+    /**
+     * 把查询结果中的数值字符串转换为整数后加入集合。
+     *
+     * <p>RecordSet 的 getInt() 在字段为空时会返回 0，无法区分「值就是 0」与「没有值」，
+     * 因此统一先取字符串再转换，取不到值时不加入集合。</p>
+     *
+     * @param ids     id 集合
+     * @param idValue 待转换的查询列字符串值
+     */
+    private static void addIfNotNull(List<Integer> ids, String idValue) {
+        Integer id = Convert.toInt(idValue);
+        if (id != null) {
+            ids.add(id);
+        }
     }
 
 }

@@ -1,5 +1,6 @@
 package com.customization.yll.common.util;
 
+import cn.hutool.core.convert.Convert;
 import com.customization.yll.common.enu.LanguageType;
 import lombok.experimental.UtilityClass;
 import weaver.conn.RecordSet;
@@ -55,7 +56,10 @@ public class MultiLanguageUtil {
         Map<Integer, String> languageInfo = new HashMap<>(10);
         recordSet.executeQuery("SELECT id,language from syslanguage");
         while (recordSet.next()) {
-            languageInfo.put(recordSet.getInt("id"), recordSet.getString("language"));
+            Integer languageId = Convert.toInt(recordSet.getString("id"));
+            if (languageId != null) {
+                languageInfo.put(languageId, recordSet.getString("language"));
+            }
         }
         return languageInfo;
     }

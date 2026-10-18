@@ -27,30 +27,72 @@
 
 我在 E10 也创建了公共类库，感兴趣可以看看，https://github.com/YaoLilin/weaver-e10-second-dev-common
 
-## 主要功能 🎉
+## 主要功能
+### AbstractWorkflowAction - Action 抽象类
+增强的流程 Action，它具备更清晰的返回类型，内置 Action 参数校验、字段值获取、日志等功能。  
 
-### 流程
+**它提供了哪些功能**：  
 
-#### AbstractWorkflowAction - Action 抽象类
+首先我们看一般的 Action 写法是什么：  
+```java
+public class SubmitTest implements Action {
+    private String param;
+
+    @Override
+    public String execute(RequestInfo requestInfo) {
+        
+        return SUCCESS;
+    }
+}
+```
+❗️普通的 Action 只需要实现 `Action` 接口，但它有什么问题：  
+- 返回类型不具体：`execute()` 方法的返回类型是一个字符串，如果需要返回成功，则需要返回一个成功的字符串常量，对于使用者来说必需了解这个常量是什么，如果使用者不了解常量，返回了成功和失败常量之外的字符串则就会造成运行错误，并且不会在编译时提示错误
+- 返回错误提示不方便：如果需要在用户界面返回 Action 的错误信息，则需要使用 `requestManager.setMessagecontent("返回自定义的错误信息");` 传入错误信息，它与返回值不是一体的
+- 参数需要手动校验：Action 参数的传入值是不是空，必需进行手动校验
+- 无异常处理：如果你不手动捕获异常，异常则会向上抛出，当发生异常时前端只会提示一个简单的错误信息，错误信息中你不知道是哪个 Action 执行失败，也没有具体错误信息
+
+来看看 `AbstractWorkflowAction` 的使用示例： 
+
+继承 `AbstractWorkflowAction` 并实现方法，就能创建一个 Action 
+
+```java
+public class TestAction3 extends AbstractWorkflowAction {
+
+    /**
+     * 传入参数，使用 @ActionParam 进行必填校验
+     */
+    @ActionParam(required = true, displayName = "参数1", desc = "测试参数")
+    private String param1;
+
+    @NotNull
+    @Override
+    protected ActionResult doExecute(RequestInfo requestInfo) {
+        // 记录日志
+        this.log.info("开始执行");
+        // 获取主表字段
+        String number = this.actionHelper.getMainFieldValue("number");
+        // 获取明细字段
+        List<Map<String, String>> detailFieldValue =
+                this.actionHelper.getDetailFieldValue(0, "name", "address");
+        // return new ActionResult(false, "失败信息");
+        return new ActionResult(true, "成功");
+    }
+}
+```
+
+✅ `AbstractWorkflowAction` 提供了哪些功能： 
+- **更加具体的返回类型：**  `doExecute()` 的返回类型为 `ActionResult` 对象，在返回时创建该对象，可传入是否成功和 Action 的返回信息，如果 Action 执行失败，可在 `ActionResult` 中传入错误信息，不仅返回更加明确，还简化了错误信息的返回，现在你只能返回成功或者失败，不会再错误写成其它返回值了，并且提供编译校验支持。 
+- **支持自动参数校验**：在参数中使用 `@ActionParam` 注解即可为该参数添加自动校验，注解中的 `required` 为 true 时，如果该参数没有传入值，在 Action 执行时将会返回参数校验的错误，并说明是哪一个参数校验不通过
+- **异常处理**：在 `AbstractWorkflowAction` 中会捕获执行过程发生的 `Exception` 异常，防止向上抛出，捕获异常后会打印异常信息到集成日志，并向前端返回明确是哪个 Action 类的错误信息，在前端你就能知道是哪个 Action 类执行发生了异常
+- **内置助手，更方便的获取字段值：** 通过 `this.actionHelper` 获取内置的助手，你可以很方便的获取流程字段值，只需传入字段名
+- **支持异步执行**： 通过传入 `async` Action 参数值为 1 ，就能让 Action 异步执行，流程无需等待 Action 执行完成即可进行提交
+- **自带日志** : 你不需要再创建一个日志对象，可通过 `this.log` 获取日志对象，打印日志到集成日志  
+
+> 我的另一个更加强大的 Action 抽象类： 它是一个更加高级的增强版 Action 实现，除了包含了 `AbstractWorkflowAction` 的所有功能外，还提供 Action 输入参数的对象化能力，也就是你可以用自己创建的对象来作为输入参数，来进行和 JSON 格式类似的结构化参数传入。提供前端参数赋值功能，你可以在前端直接赋值参数为表单字段值，从而无需关心后端如何获取字段值，并提供前端自动获取 Action 参数能力，你无需再手动在前端添加 Action 参数。 👉 访问我的另一个开源项目进行获取：https://github.com/YaoLilin/weaver-e9-second-dev-extend
+
 
 **路径**：`com.customization.yll.common.workflow.AbstractWorkflowAction`  
 **说明**：实现此抽象类可让流程 Action 开发更方便，它提供了更加明确的 Action 执行结果，以及可以方便的获取到流程字段等功能。
-
-**功能**：
-
-- 完善的返回结果，包含是否成功和执行结果信息。
-  在标准的 `Action` 接口的 `execute()` 方法中，返回结果类型是字符串，使用者不知道需要返回什么
-  字符串，而在 `AbstractWorkflowAction` 的 `doExecute()` 方法的返回结果是一个明确的 `ActionResult` 对象，
-  它包含了布尔型的是否执行成功标识，以及执行结果信息，如果 `Action` 执行失败可通过执行结果信息显示在前端，显示给
-  用户。
-- 更方便获取流程字段值：通过类中的成员 `WorkflowActionHelper` 可方便获取流程字段值，而不是繁琐的通过
-  `RequestInfo` 获取
-- 自带日志记录：类中已经创建了集成日志类，当 `Action` 开始执行和执行完成后都会记录到日志，你也可以使用此日志类
-- 全局异常处理：当 `Action` 发生异常时会进行捕获，而不是抛出到上层标准类导致无法找到异常信息，捕获异常后会记录到
-  集成日志，并且在前端提示错误，显示是哪个 `Action` 出现错误
-- 支持异步执行：只需向 `Action` 参数 `async` 传入 1 ，`Action` 就能异步执行
-- 参数校验：配合 `@ActionParam` 注解可对 `Action` 参数进行校验，可实现参数必填校验，如果必填的 `Action` 参数
-  没有填写值则会提示错误
 
 **使用说明**：
 继承此类，并实现方法，可直接配在流程 Action 中，示例：
@@ -80,6 +122,124 @@ public class TestAction3 extends AbstractWorkflowAction {
 }
 ```
 
+### WorkflowFormPdfCreator - 生成流程表单PDF  
+
+如果你想要获取流程表单页面的PDF（打印流程表单），你可以调用这个类 `WorkflowFormPdfCreator` ,它通过调用标准功能的流程存为文档功能来获取表单PDF。  
+
+**路径**：`com.customization.yll.common.workflow.WorkflowFormPdfCreator`  
+**说明**：用的是标准功能的流程存为文档功能，可生成流程表单页面的PDF文件，可获取指定节点的页面PDF
+**前提**：必需在流程设置中开启流程存为文档功能，并勾选离线PDF功能  
+
+### EcologyTokenManager - OA token 获取  
+
+你可以使用 `EcologyTokenManager` 获取 OA token，内置了 token 缓存
+
+**路径**：`com.customization.yll.common.manager.EcologyTokenManager`  
+**说明**：用于获取E9系统的认证token，支持RSA加密和缓存机制
+
+**功能**：
+
+- Token获取：通过RSA加密方式获取系统认证token
+- 缓存机制：token和密钥信息自动缓存，提高性能
+- 请求头生成：自动生成包含token的HTTP请求头
+- 用户ID加密：对用户ID进行RSA加密保护
+- 密钥管理：自动获取和管理RSA公钥和私钥
+
+### DocUtil - 文档工具类
+
+包含了各种文档工具，你可以使用它根据文档id、附件id获取到实体文件，或者是文件信息
+
+**路径**：`com.customization.yll.common.util.DocUtil`  
+**说明**：提供文档文件获取、流程文档生成、文件下载等文档相关功能
+
+**功能**：
+
+- 流程文档获取：获取流程存为文档功能生成的文件，支持按时间筛选
+- 归档文档获取：获取流程归档时生成的文档文件
+- 文档文件获取：获取文档的正文文件和附件文件，支持分类获取
+- 文件下载：获取文档附件的下载地址
+- 文件流获取：根据文件ID获取文件输入流
+- 文件名获取：根据文件ID获取文件名
+- WPS转换：使用WPS服务将文档转换为PDF格式
+
+### WorkflowUtil - 流程工具类
+
+包含了各种流程工具，你可以用它获取表单字段值，以及各种流程信息 
+
+**路径**：`com.customization.yll.common.util.WorkflowUtil`  
+**说明**：提供丰富的流程字段获取、流程状态判断、节点信息查询等流程相关工具方法
+
+**功能**：
+
+- 获取流程主表字段值：支持通过requestInfo、请求id等方式获取主表字段值
+- 更新流程主表字段：更新指定流程的主表字段值
+- 获取明细数据：获取流程明细表的字段数据
+- 获取下拉框字段选项显示名称：根据字段值获取下拉框、公共选择框的显示名称
+- 流程状态判断：判断流程是否已归档、是否为公文流程等
+- 流程信息获取：获取流程名称、创建人、归档时间等流程基本信息
+- 流程版本管理：获取流程的所有版本、判断版本关系等
+- 节点信息管理：获取流程节点列表、当前节点、创建节点等信息
+- 节点操作者管理：获取当前节点或已流转节点的各种操作者信息
+
+### ModeUtil - 建模工具类
+
+建模工具，提供建模数据插入功能，插入时一并插入标准建模字段，支持自动权限重构
+
+**路径**：`com.customization.yll.common.util.ModeUtil`  
+**说明**：提供建模数据的增删改查、批量操作、权限重构等功能
+
+**功能**：
+
+- 建模数据插入：支持单条和批量插入建模数据，自动添加标准字段和权限重构
+- 建模数据更新：更新指定建模数据的字段值
+- 建模信息查询：根据表名获取建模id、根据建模id获取表名等
+- 查询字段获取：获取建模查询页面的字段信息
+- 批量操作：支持批量插入数据并获取插入的id列表
+- 权限重构：自动执行建模数据的权限重构，确保数据权限正确
+
+### PropertiesUtil - 配置文件属性工具
+
+可获取配置文件的属性值，并提供属性值缓存能力，支持读取中文属性值
+
+**路径**：`com.customization.yll.common.util.PropertiesUtil`  
+**说明**：提供配置文件属性读取功能，支持中文处理和缓存机制
+
+**功能**：
+
+- 配置文件读取：读取properties配置文件，支持中文编码
+- 属性值获取：获取配置文件中的属性值，支持必填校验
+- 缓存机制：支持属性值的内存缓存，提高读取性能
+- 配置转换：将配置字符串转换为Map对象
+
+**代码示例**：
+
+```java
+/**
+ * @author 姚礼林
+ * @desc Kafka 配置
+ * @date 2025/9/9
+ **/
+@UtilityClass
+public class KafkaConfig {
+  public static final String FILE_NAME = PropFileConstants.FILE_NAME;
+
+  public static String getServerAddress() {
+    return PropertiesUtil.getPropValue(FILE_NAME, "serverIp", true, true);
+  }
+
+  public static String getTopic() {
+    return PropertiesUtil.getPropValue(FILE_NAME, PropFileConstants.TOPIC, true, true);
+  }
+
+  public static String getKey() {
+    return PropertiesUtil.getPropValue(FILE_NAME, PropFileConstants.KEY, true, true);
+  }
+}
+
+```
+
+### 流程
+
 #### WorkflowCreator - 流程创建
 
 **路径**：`com.customization.yll.common.workflow.WorkflowCreator`  
@@ -95,11 +255,6 @@ public class TestAction3 extends AbstractWorkflowAction {
 
 **路径**：`com.customization.yll.common.workflow.WorkflowFieldValueManager`  
 **说明**：可获取主表和明细表字段值，只需要传入流程请求id和字段id/字段名就能获取到字段值
-
-#### WorkflowFormPdfCreator - 生成流程表单PDF
-
-**路径**：`com.customization.yll.common.workflow.WorkflowFormPdfCreator`  
-**说明**：用的是标准功能的流程存为文档功能，可生成流程表单页面的PDF文件，可获取指定节点的页面PDF
 
 #### WorkflowOverTimeCalculator - 流程耗时计算
 
@@ -129,23 +284,6 @@ public class TestAction3 extends AbstractWorkflowAction {
 
 - 提交流程：通过指定请求id、操作者和意见来提交流程
 - 流程干预：支持流程干预操作，可将流程跳转到指定节点
-
-#### WorkflowUtil - 流程工具类
-
-**路径**：`com.customization.yll.common.util.WorkflowUtil`  
-**说明**：提供丰富的流程字段获取、流程状态判断、节点信息查询等流程相关工具方法
-
-**功能**：
-
-- 获取流程主表字段值：支持通过requestInfo、请求id等方式获取主表字段值
-- 更新流程主表字段：更新指定流程的主表字段值
-- 获取明细数据：获取流程明细表的字段数据
-- 获取下拉框字段选项显示名称：根据字段值获取下拉框、公共选择框的显示名称
-- 流程状态判断：判断流程是否已归档、是否为公文流程等
-- 流程信息获取：获取流程名称、创建人、归档时间等流程基本信息
-- 流程版本管理：获取流程的所有版本、判断版本关系等
-- 节点信息管理：获取流程节点列表、当前节点、创建节点等信息
-- 节点操作者管理：获取当前节点或已流转节点的各种操作者信息
 
 #### WorkflowFieldMapper - 接口参数与流程字段映射
 
@@ -184,20 +322,6 @@ public void paramMapDemo() {
 ```
 
 ### 建模
-
-#### ModeUtil - 建模工具类
-
-**路径**：`com.customization.yll.common.util.ModeUtil`  
-**说明**：提供建模数据的增删改查、批量操作、权限重构等功能
-
-**功能**：
-
-- 建模数据插入：支持单条和批量插入建模数据，自动添加标准字段和权限重构
-- 建模数据更新：更新指定建模数据的字段值
-- 建模信息查询：根据表名获取建模id、根据建模id获取表名等
-- 查询字段获取：获取建模查询页面的字段信息
-- 批量操作：支持批量插入数据并获取插入的id列表
-- 权限重构：自动执行建模数据的权限重构，确保数据权限正确
 
 #### ModeActionUtil - 建模 Action 工具类
 
@@ -269,21 +393,6 @@ public class WpsServiceProperties {
 ```
 
 ### 文档
-
-#### DocUtil - 文档工具类
-
-**路径**：`com.customization.yll.common.util.DocUtil`  
-**说明**：提供文档文件获取、流程文档生成、文件下载等文档相关功能
-
-**功能**：
-
-- 流程文档获取：获取流程存为文档功能生成的文件，支持按时间筛选
-- 归档文档获取：获取流程归档时生成的文档文件
-- 文档文件获取：获取文档的正文文件和附件文件，支持分类获取
-- 文件下载：获取文档附件的下载地址
-- 文件流获取：根据文件ID获取文件输入流
-- 文件名获取：根据文件ID获取文件名
-- WPS转换：使用WPS服务将文档转换为PDF格式
 
 #### DocConvertorByWpsApi - 使用 WPS 中台接口对文档进行转换
 
@@ -434,19 +543,6 @@ public class WpsServiceProperties {
 
 ### 系统
 
-#### EcologyTokenManager - OA token 获取
-
-**路径**：`com.customization.yll.common.manager.EcologyTokenManager`  
-**说明**：用于获取E9系统的认证token，支持RSA加密和缓存机制
-
-**功能**：
-
-- Token获取：通过RSA加密方式获取系统认证token
-- 缓存机制：token和密钥信息自动缓存，提高性能
-- 请求头生成：自动生成包含token的HTTP请求头
-- 用户ID加密：对用户ID进行RSA加密保护
-- 密钥管理：自动获取和管理RSA公钥和私钥
-
 #### CacheUtil - 缓存工具
 
 **路径**：`com.customization.yll.common.util.CacheUtil`  
@@ -459,45 +555,6 @@ public class WpsServiceProperties {
 - 数据类型支持：支持所有可序列化对象和集合类型
 - 缓存操作：提供存取删缓存的基本操作
 - 本地缓存增强：在本地缓存基础上增加了过期时间功能
-
-#### PropertiesUtil - 配置文件属性工具
-
-**路径**：`com.customization.yll.common.util.PropertiesUtil`  
-**说明**：提供配置文件属性读取功能，支持中文处理和缓存机制
-
-**功能**：
-
-- 配置文件读取：读取properties配置文件，支持中文编码
-- 属性值获取：获取配置文件中的属性值，支持必填校验
-- 缓存机制：支持属性值的内存缓存，提高读取性能
-- 配置转换：将配置字符串转换为Map对象
-
-**代码示例**：
-
-```java
-/**
- * @author 姚礼林
- * @desc Kafka 配置
- * @date 2025/9/9
- **/
-@UtilityClass
-public class KafkaConfig {
-  public static final String FILE_NAME = PropFileConstants.FILE_NAME;
-
-  public static String getServerAddress() {
-    return PropertiesUtil.getPropValue(FILE_NAME, "serverIp", true, true);
-  }
-
-  public static String getTopic() {
-    return PropertiesUtil.getPropValue(FILE_NAME, PropFileConstants.TOPIC, true, true);
-  }
-
-  public static String getKey() {
-    return PropertiesUtil.getPropValue(FILE_NAME, PropFileConstants.KEY, true, true);
-  }
-}
-
-```
 
 #### DbUtil - 数据库工具类
 
