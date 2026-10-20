@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * @author 姚礼林
@@ -22,21 +23,41 @@ public class FileUploadService {
 
     private final String serverUrl;
     private final ApiCallManager apiCallManager;
-    private final EcologyTokenManager tokenManager;
+    /** 入参为业务用户数字 ID；返回 Map 的 key 为请求头名称，value 为认证信息。 */
+    private final Function<String, Map<String, String>> tokenHeaderProvider;
 
+    /**
+     * 创建使用新版 OA Token 认证的文件服务。
+     * 
+     * @param serverUrl      OA 地址
+     * @param apiCallManager 接口调用器
+     * @param tokenManager   Token 管理器，低于 KB1906 的系统应使用认证头提供器构造方法
+     */
     public FileUploadService(String serverUrl, ApiCallManager apiCallManager, EcologyTokenManager tokenManager) {
+        this(serverUrl, apiCallManager, tokenManager::getHeaderWithToken);
+    }
+
+    /**
+     * 创建支持指定认证方式的文件服务，上传文件与创建文档共用同一认证头提供器。
+     * 
+     * @param serverUrl           OA 地址
+     * @param apiCallManager      接口调用器
+     * @param tokenHeaderProvider 接口认证请求头参数提供者，提供者接收业务用户ID，返回对应请求头；可使用旧版密码认证方法
+     */
+    public FileUploadService(String serverUrl, ApiCallManager apiCallManager,
+            Function<String, Map<String, String>> tokenHeaderProvider) {
         this.serverUrl = serverUrl;
         this.apiCallManager = apiCallManager;
-        this.tokenManager = tokenManager;
+        this.tokenHeaderProvider = tokenHeaderProvider;
     }
 
     /**
      * 上传文件到系统
      *
-     * @param file 要上传的文件
-     * @param fileName 文件名称
+     * @param file       要上传的文件
+     * @param fileName   文件名称
      * @param categoryId 目录ID
-     * @param userId 用户ID
+     * @param userId     用户ID
      * @return 文件ID，如果上传失败返回Optional.empty()
      */
     public Optional<Integer> uploadFile(File file, String fileName, int categoryId, int userId) {
@@ -52,7 +73,7 @@ public class FileUploadService {
         }
 
         // 获取token请求头
-        Map<String, String> tokenHeader = tokenManager.getHeaderWithToken(String.valueOf(userId));
+        Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
         if (tokenHeader.isEmpty()) {
             log.error("获取token失败，无法上传文件");
             return Optional.empty();
@@ -103,9 +124,9 @@ public class FileUploadService {
     /**
      * 创建文档
      *
-     * @param fileId 文件ID
+     * @param fileId     文件ID
      * @param categoryId 目录ID
-     * @param userId 用户ID
+     * @param userId     用户ID
      * @return 文档ID，如果创建失败返回Optional.empty()
      */
     public Optional<Integer> createDoc(int fileId, int categoryId, int userId) {
@@ -121,7 +142,7 @@ public class FileUploadService {
         }
 
         // 获取token请求头
-        Map<String, String> tokenHeader = tokenManager.getHeaderWithToken(String.valueOf(userId));
+        Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
         if (tokenHeader.isEmpty()) {
             log.error("获取token失败，无法创建文档");
             return Optional.empty();
@@ -179,14 +200,15 @@ public class FileUploadService {
      * 最后返回文档ID。
      *
      * 使用示例：
+     * 
      * <pre>{@code
      * // 上传文件并创建文档
      * File file = new File("/path/to/document.doc");
      * Optional<Integer> docId = uploadService.uploadFileAndCreateDoc(
-     *     file,           // 要上传的文件
-     *     "document.doc", // 文件名
-     *     123,           // 目录ID
-     *     456            // 用户ID
+     *         file, // 要上传的文件
+     *         "document.doc", // 文件名
+     *         123, // 目录ID
+     *         456 // 用户ID
      * );
      *
      * if (docId.isPresent()) {
@@ -196,10 +218,10 @@ public class FileUploadService {
      * }
      * }</pre>
      *
-     * @param file 要上传的文件
-     * @param fileName 文件名称
+     * @param file       要上传的文件
+     * @param fileName   文件名称
      * @param categoryId 目录ID
-     * @param userId 用户ID
+     * @param userId     用户ID
      * @return 文档ID，如果上传或创建失败返回Optional.empty()
      */
     public Optional<Integer> uploadFileAndCreateDoc(File file, String fileName, int categoryId, int userId) {
@@ -245,7 +267,7 @@ public class FileUploadService {
 
         // 添加category参数
         parts.add(MultipartBody.Part.createFormData("category", String.valueOf(categoryId)));
-        parts.add(ApiCallManager.buildFilePart(file,fileName));
+        parts.add(ApiCallManager.buildFilePart(file, fileName));
 
         // 添加name参数
         parts.add(MultipartBody.Part.createFormData("name", fileName));
