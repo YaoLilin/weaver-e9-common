@@ -29,7 +29,9 @@ public enum SystemParam {
     /** 流程归档年份。 */
     ARCHIVE_YEAR(9),
     /** 当前年份。 */
-    CURRENT_YEAR(10);
+    CURRENT_YEAR(10),
+    /** 流程请求 ID。 */
+    REQUEST_ID(11);
     private final int value;
 
     SystemParam(Integer value) {

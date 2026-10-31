@@ -200,7 +200,7 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
     }
 
     /**
-     * 获取流程的系统字段值，比如标题，紧急程度等
+     * 获取流程的系统字段值，比如标题、紧急程度、流程请求 ID 等
      *
      * @param systemParam 系统字段
      * @return 系统字段值
@@ -208,6 +208,8 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
     @Override
     public String getSystemFieldValue(SystemParam systemParam) {
         switch (systemParam) {
+            case REQUEST_ID:
+                return Convert.toStr(requestId, "");
             case TITLE:
                 return WorkflowUtil.getRequestName(requestId, new RecordSet());
             case URGENT_LEVEL:
