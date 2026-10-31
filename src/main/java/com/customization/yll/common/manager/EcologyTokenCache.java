@@ -4,12 +4,22 @@ import cn.hutool.core.util.StrUtil;
 import com.customization.yll.common.IntegrationLog;
 import com.customization.yll.common.util.CacheUtil;
 import weaver.general.Util;
+import lombok.AccessLevel;
+import lombok.Getter;
 
 import java.util.Optional;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** 管理按OA地址和应用隔离的认证缓存，缓存故障仅影响复用。 */
 class EcologyTokenCache {
+    /** key：OA 地址和 appId 组成的二元组；value：该目标的注册锁，随类加载器存活。 */
+    private static final ConcurrentMap<List<String>, Object> REGISTRATION_LOCKS = new ConcurrentHashMap<>(16);
     private static final int TOKEN_SECONDS = 60 * 10;
+    @Getter(AccessLevel.PACKAGE)
+    private final Object registrationLock;
     private final IntegrationLog log = new IntegrationLog(EcologyTokenCache.class);
     private final String tokenCacheKey;
     private final String tokenTimeCacheKey;
@@ -17,6 +27,8 @@ class EcologyTokenCache {
     private final String publicKeyCacheKey;
 
     EcologyTokenCache(String appId, String serverAddress) {
+        registrationLock = REGISTRATION_LOCKS.computeIfAbsent(
+                Arrays.asList(serverAddress, appId), ignored -> new Object());
         tokenCacheKey = key("DEV_SERVER_TOKEN", serverAddress, appId);
         tokenTimeCacheKey = key("DEV_TOKEN_TIME", serverAddress, appId);
         secretCacheKey = key("DEV_SERVER_SECRET", serverAddress, appId);

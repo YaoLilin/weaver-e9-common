@@ -57,7 +57,7 @@ class EcologyTokenAuthenticator {
             return new Authentication(cachedToken.get(), publicKey);
         }
         EcologyTokenClient.Registration registration = cache.getRegistration(publicKey)
-                .orElseGet(() -> register(credentials));
+                .orElseGet(() -> register(publicKey, credentials));
         try {
             String token = client.applyToken(registration);
             cache.saveToken(token);
@@ -68,9 +68,14 @@ class EcologyTokenAuthenticator {
         }
     }
 
-    /** 统一串行注册并缓存注册结果，避免多个管理器同时执行注册写入。 */
-    private EcologyTokenClient.Registration register(EcologyTokenClient.Credentials credentials) {
-        synchronized (EcologyTokenAuthenticator.class) {
+    /** 按 OA 地址和 appId 串行注册；进入锁后复查，复用其它调用刚写入的注册信息。 */
+    private EcologyTokenClient.Registration register(String publicKey, EcologyTokenClient.Credentials credentials) {
+        synchronized (cache.getRegistrationLock()) {
+            String currentKey = StrUtil.isBlank(publicKey) ? cache.getPublicKey().orElse("") : publicKey;
+            Optional<EcologyTokenClient.Registration> cached = cache.getRegistration(currentKey);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
             try {
                 EcologyTokenClient.Registration registration = client.register(credentials);
                 cache.saveRegistration(registration);

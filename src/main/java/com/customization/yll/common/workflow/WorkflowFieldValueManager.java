@@ -9,6 +9,7 @@ import com.customization.yll.common.exception.SqlExecuteException;
 import com.customization.yll.common.util.*;
 import com.customization.yll.common.workflow.constants.GetWorkflowFieldDataWay;
 import com.customization.yll.common.workflow.constants.SystemParam;
+import com.customization.yll.common.workflow.util.WorkflowFieldDisplayValueConverter;
 import com.customization.yll.common.workflow.interfaces.WorkflowFieldValueFetchInterface;
 import org.apache.commons.lang.StringUtils;
 import org.jetbrains.annotations.NotNull;
@@ -89,7 +90,7 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         if (StringUtils.isEmpty(value) || getWorkflowFieldDataWay == null) {
             return value;
         }
-        return getFieldValueByWay(value, fieldId, getWorkflowFieldDataWay, recordSet);
+        return WorkflowFieldDisplayValueConverter.convert(value, fieldId, getWorkflowFieldDataWay, recordSet);
     }
 
     /**
@@ -306,36 +307,6 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         this.workflowTableName = WorkflowUtil.getWorkflowTableName(workflowId, new RecordSet());
     }
 
-    private String getFieldValueByWay(String value, int fieldId, GetWorkflowFieldDataWay getWorkflowFieldDataWay,
-                                      RecordSet recordSet) {
-        switch (getWorkflowFieldDataWay) {
-            case SELECTOR_TEXT:
-                return getSelectorText(value, fieldId, recordSet);
-            case HRM_TEXT:
-                return getHrmText(value, recordSet);
-            case DEPARTMENT_TEXT:
-                return getDepartmentText(value);
-            case SUB_COMPANY_TEXT:
-                return getSubCompanyName(value, recordSet);
-            default:
-                throw new IllegalArgumentException("未找到对应的字段取值方式，取值方式：" + getWorkflowFieldDataWay);
-        }
-    }
-
-    private String getSelectorText(String value, int fieldId, RecordSet recordSet) {
-        if (StringUtils.isEmpty(value)) {
-            return "";
-        }
-        if (!value.contains(",")) {
-            return WorkflowUtil.getSelectItemShowName(fieldId, Integer.parseInt(value), recordSet);
-        }
-        List<String> names = new ArrayList<>();
-        for (String v : value.split(",")) {
-            names.add(WorkflowUtil.getSelectItemShowName(fieldId, Integer.parseInt(v), recordSet));
-        }
-        return StringUtils.join(names, ",");
-    }
-
     private String getCreatorDepartment() {
         int creator = WorkflowUtil.getWorkflowCreatorId(requestId, new RecordSet());
         RecordSet recordSet = new RecordSet();
@@ -371,53 +342,5 @@ public class WorkflowFieldValueManager implements WorkflowFieldValueFetchInterfa
         }
     }
 
-    private String getHrmText(String value, RecordSet recordSet) {
-        if (StringUtils.isEmpty(value)) {
-            return "";
-        }
-        if (!value.contains(",")) {
-            return HrmInfoUtil.getLastName(Integer.valueOf(value), recordSet);
-        }
-        List<String> names = new ArrayList<>();
-        for (String v : value.split(",")) {
-            names.add(HrmInfoUtil.getLastName(Integer.valueOf(v), recordSet));
-        }
-        return StringUtils.join(names, ",");
-    }
 
-    private String getDepartmentText(String value) {
-        if (StringUtils.isEmpty(value)) {
-            return "";
-        }
-        if (!value.contains(",")) {
-            return getDepartmentName(value);
-        }
-        List<String> names = new ArrayList<>();
-        for (String v : value.split(",")) {
-            names.add(getDepartmentName(v));
-        }
-        return StringUtils.join(names, ",");
-    }
-
-    private String getSubCompanyName(String value, RecordSet recordSet) {
-        if (StrUtil.isEmpty(value)) {
-            return "";
-        }
-        if (value.contains(",")) {
-            List<String> names = new ArrayList<>();
-            for (String id : value.split(",")) {
-                String subCompanyName = HrmInfoUtil.getSubCompanyName(Integer.parseInt(id), recordSet);
-                names.add(subCompanyName);
-            }
-            return StringUtils.join(names, ",");
-        }
-        return HrmInfoUtil.getSubCompanyName(Integer.parseInt(value), recordSet);
-    }
-
-    private String getDepartmentName(String value) {
-        RecordSet recordSet = new RecordSet();
-        recordSet.executeQuery("select departmentname from hrmdepartment where id=?", value);
-        recordSet.next();
-        return recordSet.getString("departmentname");
-    }
 }

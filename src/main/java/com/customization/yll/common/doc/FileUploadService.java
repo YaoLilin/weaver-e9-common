@@ -72,17 +72,17 @@ public class FileUploadService {
             return Optional.empty();
         }
 
-        // 获取token请求头
-        Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
-        if (tokenHeader.isEmpty()) {
-            log.error("获取token失败，无法上传文件");
-            return Optional.empty();
-        }
-
-        // 构建上传接口URL
-        String uploadUrl = serverUrl + "/api/doc/upload/uploadFile2Doc";
-
         try {
+            // 获取token请求头
+            Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
+            if (tokenHeader.isEmpty()) {
+                log.error("获取token失败，无法上传文件");
+                return Optional.empty();
+            }
+
+            // 构建上传接口URL
+            String uploadUrl = serverUrl + "/api/doc/upload/uploadFile2Doc";
+
             List<MultipartBody.Part> parts = buildParamParts(file, fileName, categoryId);
 
             // 调用文件上传接口
@@ -141,17 +141,17 @@ public class FileUploadService {
             return Optional.empty();
         }
 
-        // 获取token请求头
-        Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
-        if (tokenHeader.isEmpty()) {
-            log.error("获取token失败，无法创建文档");
-            return Optional.empty();
-        }
-
-        // 构建创建文档接口URL
-        String createDocUrl = serverUrl + "/api/doc/save/accForDoc";
-
         try {
+            // 获取token请求头
+            Map<String, String> tokenHeader = tokenHeaderProvider.apply(String.valueOf(userId));
+            if (tokenHeader.isEmpty()) {
+                log.error("获取token失败，无法创建文档");
+                return Optional.empty();
+            }
+
+            // 构建创建文档接口URL
+            String createDocUrl = serverUrl + "/api/doc/save/accForDoc";
+
             // 构建请求参数
             Map<String, String> params = new HashMap<>();
             params.put("fileid", String.valueOf(fileId));
