@@ -17,7 +17,10 @@ import java.security.GeneralSecurityException;
  */
 public final class EcologyPasswordUtil {
     private static final IntegrationLog LOG = new IntegrationLog(EcologyPasswordUtil.class);
-    /** 官方 Util_Security 示例的默认混淆参数，需与目标 OA 保持一致。 */
+    /**
+     * 官方旧版认证协议的默认混淆参数，适用于未修改该参数的 OA。
+     * <p>若目标 OA 已自定义此参数，当前实现不适用，需调整为使用与目标 OA 一致的参数。</p>
+     */
     private static final String DEFAULT_PASSWORD =
             "95880288201091325707433253118984263478572987735494687588750185795377577721630"
             + "84478873699447306034466200616411960574122434059469100235892702736860872901247123456";
